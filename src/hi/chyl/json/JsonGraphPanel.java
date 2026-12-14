@@ -5,10 +5,12 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Point;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -42,7 +44,18 @@ final class JsonGraphPanel extends JPanel {
         super(new BorderLayout());
         this.source = source;
         canvas = new JsonGraphCanvas(this::selectSource, this::edit, this::move);
-        JScrollPane scroll = new JScrollPane(canvas);
+        canvas.addPropertyChangeListener("zoom", e -> scale.setText(Math.round(canvas.zoom() * 100) + "%"));
+        JScrollPane scroll = new JScrollPane(canvas) {
+            @Override protected void processMouseWheelEvent(MouseWheelEvent e) {
+                if (!e.isControlDown() && !e.isMetaDown()) {
+                    super.processMouseWheelEvent(e);
+                    return;
+                }
+                e.consume();
+                Point anchor = SwingUtilities.convertPoint(this, e.getPoint(), canvas);
+                canvas.zoomAt(canvas.zoom() - e.getPreciseWheelRotation() * 0.10, anchor);
+            }
+        };
         scroll.getVerticalScrollBar().setUnitIncrement(28);
         scroll.getHorizontalScrollBar().setUnitIncrement(28);
         add(scroll, BorderLayout.CENTER);
@@ -60,10 +73,10 @@ final class JsonGraphPanel extends JPanel {
         JButton plus = new JButton(WorkspaceIcon.PLUS);
         WorkspaceStyle.toolButton(minus, "缩小");
         WorkspaceStyle.toolButton(plus, "放大");
-        WorkspaceStyle.toolButton(scale, "恢复原始大小");
-        minus.addActionListener(e -> zoomTo(canvas.zoom() - 0.25));
-        plus.addActionListener(e -> zoomTo(canvas.zoom() + 0.25));
-        scale.addActionListener(e -> zoomTo(1));
+        WorkspaceStyle.toolButton(scale, "点击恢复 100%，Ctrl/⌘ + 滚轮缩放");
+        minus.addActionListener(e -> canvas.zoomTo(canvas.zoom() - 0.25));
+        plus.addActionListener(e -> canvas.zoomTo(canvas.zoom() + 0.25));
+        scale.addActionListener(e -> canvas.zoomTo(1));
         JButton arrange = new JButton("自动排列", WorkspaceIcon.ARRANGE);
         WorkspaceStyle.toolButton(arrange, "恢复本标签页的默认卡片位置和大小");
         arrange.addActionListener(e -> canvas.resetLayout());
@@ -118,11 +131,6 @@ final class JsonGraphPanel extends JPanel {
         } finally {
             selectingSource = false;
         }
-    }
-
-    private void zoomTo(double zoom) {
-        canvas.zoomTo(zoom);
-        scale.setText(Math.round(canvas.zoom() * 100) + "%");
     }
 
     private void changed() {

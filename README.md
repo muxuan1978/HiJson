@@ -6,11 +6,17 @@ HiJson 是一个本地 JSON 查看与编辑工具，支持 Windows 和 macOS。�
 
 | 平台 | 下载 | 启动方式 |
 | --- | --- | --- |
-| Windows x64 | [HiJson-Windows-x64.zip](https://github.com/muxuan1978/HiJson/releases/download/v2.5.0/HiJson-Windows-x64.zip) | 完整解压，双击 `HiJson/HiJson.exe`。包内附带 Java 运行时，请保留同目录的 `app` 和 `runtime` 文件夹。 |
-| macOS | [HiJson-macOS.dmg](https://github.com/muxuan1978/HiJson/releases/download/v2.5.0/HiJson-macOS.dmg) | 安装 Java 8 或更高版本，打开 DMG，将 HiJson 拖入「应用程序」。 |
-| 已有 Java 8 或更高版本 | [HiJson.jar](https://github.com/muxuan1978/HiJson/releases/download/v2.5.0/HiJson.jar) | 运行 `java -jar HiJson.jar`。 |
+| Windows x64 | [HiJson-Windows-x64.zip](https://github.com/muxuan1978/HiJson/releases/download/v2.6.0/HiJson-Windows-x64.zip) | 完整解压，双击 `HiJson/HiJson.exe`。包内附带 Java 运行时，请保留同目录的 `app` 和 `runtime` 文件夹。 |
+| macOS | [HiJson-macOS.dmg](https://github.com/muxuan1978/HiJson/releases/download/v2.6.0/HiJson-macOS.dmg) | 安装 Java 8 或更高版本，打开 DMG，将 HiJson 拖入「应用程序」。 |
+| 已有 Java 8 或更高版本 | [HiJson.jar](https://github.com/muxuan1978/HiJson/releases/download/v2.6.0/HiJson.jar) | 运行 `java -jar HiJson.jar`。 |
 
 ## Release 说明
+
+### v2.6.0
+
+- 在图形视图中按住 ⌘ 或 Ctrl 滚动鼠标滚轮，可围绕指针缩放画布。点击右下角的百分比可恢复到 100%。
+- 拖动卡片内的分隔线，可单独调整这张卡片的键列和值列宽度。拉宽卡片时，新增空间留给值列。
+- 右键点击文档标签可重命名，保存文件后保留自定义标签名。按 ⌘W（macOS）或 Ctrl+W（Windows/Linux）可关闭当前标签页。
 
 ### v2.5.0
 
@@ -39,6 +45,8 @@ HiJson 是一个本地 JSON 查看与编辑工具，支持 Windows 和 macOS。�
 
 顶部工具栏用于新建、打开、保存和格式化，下一行的标签用于切换和关闭文档。窗口较窄时，可从右上角「更多操作」打开文件、保存或查找。树状视图右上角的字段表按钮可以收起键值表，为长路径留出空间，再次点击可恢复原来的宽度。
 
+按 macOS 的 ⌘W 或 Windows/Linux 的 Ctrl+W 可关闭当前文档标签页。右键点击标签并选择「重命名标签页…」可修改显示名称，保存文件后会保留该名称。
+
 ### 图形编辑
 
 在右侧选择 **图形**。每张卡片代表一个对象或数组，连线指向嵌套的容器。
@@ -47,9 +55,10 @@ HiJson 是一个本地 JSON 查看与编辑工具，支持 Windows 和 macOS。�
 - 点击左侧 JSON 的键或值，画布会展开通往该字段的分支并滚动到对应位置。点击图中的字段行或卡片标题，编辑器会选中完整字段、对象或数组。
 - 右键点击字段行可复制键名、值或完整键值对。数组行以 `[0]`、`[1]` 等下标作为键名。
 - 双击字段或卡片标题，编辑键名和 JSON 值。例如，`"12"` 是字符串，`12` 是数字。
-- 拖动卡片标题移动位置，拖右下角调整宽高。缩小后可用卡片底部箭头翻看字段。「自动排列」恢复当前标签页的默认布局。
+- 拖动卡片标题可移动位置，拖右下角可调整宽高。横向拉宽卡片时，新增空间都给值列。左右拖动键和值之间的竖线，可单独调整这张卡片的两列宽度。缩小后可用卡片底部箭头翻看字段。「自动排列」恢复当前标签页的默认布局。
 - 把字段行拖到目标对象或数组。移入对象时可指定键名，移入数组时可指定最终下标（从 0 开始），也可在同一数组内调整顺序。
-- 拖动空白处平移，通过右下角按钮缩放。修改立即写回左侧文本，Windows 按 Ctrl+Z、macOS 按 ⌘Z 可撤销。编辑左侧文本也会刷新图形。使用「文件 → 保存」将当前文本写入文件。
+- 拖动空白处可平移画布。按住 ⌘ 或 Ctrl，向上滚动鼠标滚轮可放大，向下滚动可缩小。画布以鼠标指针为中心缩放。也可使用右下角的加减按钮缩放，点击百分比恢复到 100%。
+- 修改立即写回左侧文本，Windows 按 Ctrl+Z、macOS 按 ⌘Z 可撤销。编辑左侧文本也会刷新图形。使用「文件 → 保存」将当前文本写入文件。
 
 ## macOS 增强内容（V2.3.0）
 

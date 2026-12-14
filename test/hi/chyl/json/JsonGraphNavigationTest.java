@@ -1,8 +1,11 @@
 package hi.chyl.json;
 
 import java.awt.Dimension;
+import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
@@ -44,6 +47,89 @@ public class JsonGraphNavigationTest {
         for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
             canvas.dispatchEvent(new MouseEvent(canvas, id, 1, 0, x, y, 1, false, MouseEvent.BUTTON1));
         }
+    }
+
+    private static void wheel(JScrollPane scroll, int modifiers, double rotation) {
+        wheel(scroll, modifiers, rotation, 80, 40);
+    }
+
+    private static void wheel(JScrollPane scroll, int modifiers, double rotation, int x, int y) {
+        Point p = SwingUtilities.convertPoint(scroll.getViewport(), x, y, scroll);
+        MouseWheelEvent event = new MouseWheelEvent(scroll, MouseEvent.MOUSE_WHEEL, 1, modifiers,
+                p.x, p.y, 0, 0, 0, false, MouseWheelEvent.WHEEL_UNIT_SCROLL, 1, (int) rotation, rotation);
+        scroll.dispatchEvent(event);
+        if (modifiers != 0) assertTrue(event.isConsumed());
+    }
+
+    @Test public void modifiedWheelZoomsAtPointerAndPlainWheelStillScrolls() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            RSyntaxTextArea source = new RSyntaxTextArea();
+            source.setText("[{},{},{},{}]");
+            JsonGraphPanel panel = new JsonGraphPanel(source);
+            JScrollPane scroll = (JScrollPane) panel.getComponent(0);
+            JViewport view = scroll.getViewport();
+            JsonGraphCanvas canvas = (JsonGraphCanvas) view.getView();
+            panel.setActive(true);
+            scroll.setSize(260, 140);
+            scroll.doLayout();
+            view.doLayout();
+            view.setViewPosition(new Point(120, 60));
+
+            // The pointer is over (200, 100) in diagram coordinates, away from the view center.
+            wheel(scroll, InputEvent.META_DOWN_MASK, -1);
+            assertEquals(1.1, canvas.zoom(), 0.0001);
+            assertEquals(new Point(140, 70), view.getViewPosition());
+            wheel(scroll, InputEvent.CTRL_DOWN_MASK, 0.5);
+            assertEquals(1.05, canvas.zoom(), 0.0001);
+            assertEquals(new Point(130, 65), view.getViewPosition());
+
+            wheel(scroll, 0, 1);
+            assertTrue(view.getViewPosition().y > 65);
+            assertEquals(1.05, canvas.zoom(), 0.0001);
+            wheel(scroll, InputEvent.CTRL_DOWN_MASK, -20);
+            assertEquals(2, canvas.zoom(), 0);
+            Point atLimit = view.getViewPosition();
+            wheel(scroll, InputEvent.CTRL_DOWN_MASK, -1);
+            assertEquals(atLimit, view.getViewPosition());
+            wheel(scroll, InputEvent.META_DOWN_MASK, 20);
+            assertEquals(0.25, canvas.zoom(), 0);
+            assertEquals("[{},{},{},{}]", source.getText());
+        });
+    }
+
+    @Test public void pointerStaysOverTheSameFieldWhenZoomingASmallGraph() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            RSyntaxTextArea source = new RSyntaxTextArea();
+            source.setText("[1,2]");
+            JsonGraphPanel panel = new JsonGraphPanel(source);
+            JScrollPane scroll = (JScrollPane) panel.getComponent(0);
+            JViewport view = scroll.getViewport();
+            JsonGraphCanvas canvas = (JsonGraphCanvas) view.getView();
+            panel.setActive(true);
+            scroll.setSize(800, 600);
+            scroll.doLayout();
+            view.doLayout();
+            Dimension original = canvas.getPreferredSize();
+
+            // The entire diagram fits, even at 200%. Keep the second row at (180, 100).
+            for (int i = 1; i <= 100; i++) {
+                wheel(scroll, InputEvent.META_DOWN_MASK, -0.05, 180, 100);
+                scroll.doLayout();
+                view.doLayout();
+                assertEquals(i * 0.9, view.getViewPosition().x, 0.501);
+                assertEquals(i * 0.5, view.getViewPosition().y, 0.501);
+            }
+            assertEquals(1.5, canvas.zoom(), 0.0001);
+            Point hit = SwingUtilities.convertPoint(view, 180, 100, canvas);
+            click(canvas, hit.x, hit.y);
+            assertEquals("2", source.getSelectedText());
+
+            canvas.zoomTo(1);
+            scroll.doLayout();
+            view.doLayout();
+            assertEquals(original, canvas.getPreferredSize());
+            assertEquals(new Point(), view.getViewPosition());
+        });
     }
 
     @Test public void nestedFoldsSurviveParentFoldingAndOnlyTheLocatedBranchOpens() throws Exception {

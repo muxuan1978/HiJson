@@ -1,6 +1,7 @@
 package hi.chyl.json;
 
 import com.formdev.flatlaf.FlatClientProperties;
+import com.formdev.flatlaf.util.SystemInfo;
 import com.formdev.flatlaf.util.UIScale;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -28,6 +29,7 @@ import java.awt.event.HierarchyEvent;
 import java.awt.event.HierarchyListener;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
 import java.awt.event.WindowListener;
 import java.io.File;
@@ -112,7 +114,7 @@ public class MainView extends FrameView {
         WorkspaceStyle.install();
         getFrame().setIconImage(new ImageIcon(getClass().getResource("resources/json.png")).getImage());
         registerCommands();
-        tabbedPane = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
+        tabbedPane = createDocumentTabs();
         tabbedPane.setBackground(WorkspaceStyle.CHROME);
         tabbedPane.putClientProperty(FlatClientProperties.TABBED_PANE_TAB_HEIGHT, 30);
         tabbedPane.putClientProperty(FlatClientProperties.TABBED_PANE_TAB_CLOSABLE, true);
@@ -130,9 +132,14 @@ public class MainView extends FrameView {
         command(WorkspaceIcon.NEW, "新建标签页", KeyEvent.VK_N, this::newDocument);
         command(WorkspaceIcon.OPEN, "打开文件…", KeyEvent.VK_O, () -> chooseFile(FileDialog.LOAD));
         command(WorkspaceIcon.SAVE, "保存文件…", KeyEvent.VK_S, () -> chooseFile(FileDialog.SAVE));
-        command(WorkspaceIcon.CLOSE, "关闭标签页", 0, () -> closeTab(getTabIndex()));
-        command(WorkspaceIcon.RENAME, "重命名标签页…", 0, () -> rename(false));
-        command(WorkspaceIcon.WINDOW, "修改窗口标题…", 0, () -> rename(true));
+        command(WorkspaceIcon.CLOSE, "关闭标签页",
+                KeyStroke.getKeyStroke(KeyEvent.VK_W, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()),
+                () -> closeTab(getTabIndex()));
+        command(WorkspaceIcon.RENAME, "重命名标签页…", 0, () -> renameTab(selectedTab()));
+        command(WorkspaceIcon.WINDOW, "修改窗口标题…", 0, () -> {
+            String name = promptName("修改窗口标题", "窗口标题", getFrame().getTitle());
+            if (name != null) getFrame().setTitle(name);
+        });
         command(WorkspaceIcon.FORMAT, "格式化", KeyEvent.VK_F, this::formatJson);
         command(WorkspaceIcon.EXPAND, "展开嵌套 JSON", KeyEvent.VK_E, this::expandAllJson);
         command(WorkspaceIcon.PASTE, "粘贴并格式化", 0, () -> { getTextArea().paste(); formatJson(); });
@@ -154,10 +161,14 @@ public class MainView extends FrameView {
     }
 
     private void command(WorkspaceIcon icon, String label, int key, Runnable run) {
+        command(icon, label, key == 0 ? null : KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK), run);
+    }
+
+    private void command(WorkspaceIcon icon, String label, KeyStroke shortcut, Runnable run) {
         Action action = new AbstractAction(label, icon) {
             @Override public void actionPerformed(ActionEvent e) { run.run(); }
         };
-        if (key != 0) action.putValue(Action.ACCELERATOR_KEY, KeyStroke.getKeyStroke(key, InputEvent.CTRL_DOWN_MASK));
+        if (shortcut != null) action.putValue(Action.ACCELERATOR_KEY, shortcut);
         commands.put(icon, action);
     }
 
@@ -171,14 +182,60 @@ public class MainView extends FrameView {
         if (tabbedPane.getTabCount() == 0) newDocument();
     }
 
-    private void rename(boolean window) {
-        int index = getTabIndex();
-        String current = window ? getFrame().getTitle() : tabbedPane.getTitleAt(index);
-        String name = (String) JOptionPane.showInputDialog(getFrame(), window ? "窗口标题" : "标签页名称",
-                window ? "修改窗口标题" : "重命名标签页", JOptionPane.PLAIN_MESSAGE, null, null, current);
-        if (name == null || name.trim().isEmpty()) return;
-        if (window) getFrame().setTitle(name.trim());
-        else tabbedPane.setTitleAt(index, name.trim());
+    private String promptName(String title, String label, String current) {
+        String name = (String) JOptionPane.showInputDialog(getFrame(), label, title,
+                JOptionPane.PLAIN_MESSAGE, null, null, current);
+        return name == null || name.trim().isEmpty() ? null : name.trim();
+    }
+
+    private void renameTab(EditorTab tab) {
+        int index = tabbedPane.indexOfComponent(tab);
+        if (index < 0) return;
+        String name = promptName("重命名标签页", "标签页名称", tabbedPane.getTitleAt(index));
+        index = tabbedPane.indexOfComponent(tab);
+        if (name != null && index >= 0) {
+            tab.customTitle = name;
+            tabbedPane.setTitleAt(index, name);
+        }
+    }
+
+    private JTabbedPane createDocumentTabs() {
+        return new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT) {
+            private boolean openedOnPress;
+
+            @Override protected void processMouseEvent(MouseEvent e) {
+                // Handle a macOS Control-click before FlatLaf can interpret it as a click on ×.
+                if (e.getID() == MouseEvent.MOUSE_PRESSED) {
+                    openedOnPress = e.isPopupTrigger() || (SystemInfo.isMacOS && e.isControlDown()
+                            && SwingUtilities.isLeftMouseButton(e));
+                    if (openedOnPress) {
+                        showTabMenu(e);
+                        return;
+                    }
+                } else if (e.getID() == MouseEvent.MOUSE_RELEASED) {
+                    if (openedOnPress) {
+                        openedOnPress = false;
+                        return;
+                    }
+                    if (e.isPopupTrigger() || SwingUtilities.isRightMouseButton(e)) {
+                        showTabMenu(e);
+                        return;
+                    }
+                }
+                super.processMouseEvent(e);
+            }
+        };
+    }
+
+    private void showTabMenu(MouseEvent e) {
+        int index = tabbedPane.indexAtLocation(e.getX(), e.getY());
+        if (index < 0) return;
+        tabbedPane.setSelectedIndex(index);
+        EditorTab tab = selectedTab();
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(new JMenuItem("重命名标签页…", WorkspaceIcon.RENAME))
+                .addActionListener(action -> renameTab(tab));
+        menu.show(tabbedPane, e.getX(), e.getY());
     }
 
     private JButton tool(WorkspaceIcon icon, String label) {
@@ -291,6 +348,7 @@ public class MainView extends FrameView {
         final JTable table;
         final JTabbedPane modes = new JTabbedPane();
         final JsonTextFile file = new JsonTextFile();
+        String customTitle;
         TreeSourceLink link;
 
         EditorTab(RSyntaxTextArea source, JTree tree, JTable table) {
@@ -1117,7 +1175,8 @@ public class MainView extends FrameView {
             }
             int index = tabbedPane.indexOfComponent(tab);
             if (index >= 0) {
-                tabbedPane.setTitleAt(index, selected.getName());
+                if (opening) tab.customTitle = null;
+                tabbedPane.setTitleAt(index, tab.customTitle == null ? selected.getName() : tab.customTitle);
                 tabbedPane.setToolTipTextAt(index, selected.getAbsolutePath());
             }
         } catch (IOException ex) {

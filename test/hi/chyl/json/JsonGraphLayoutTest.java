@@ -1,5 +1,7 @@
 package hi.chyl.json;
 
+import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.event.MouseEvent;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JViewport;
@@ -16,6 +18,54 @@ public class JsonGraphLayoutTest {
         mouse(canvas, MouseEvent.MOUSE_PRESSED, x, y, 1);
         mouse(canvas, MouseEvent.MOUSE_DRAGGED, toX, toY, 0);
         mouse(canvas, MouseEvent.MOUSE_RELEASED, toX, toY, 1);
+    }
+
+    private int cursorAt(JsonGraphCanvas canvas, int x, int y) {
+        mouse(canvas, MouseEvent.MOUSE_MOVED, x, y, 0);
+        return canvas.getCursor().getType();
+    }
+
+    @Test public void cardResizeGivesWidthToValueAndDividerResizesOnlyItsOwnColumns() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JsonGraphCanvas canvas = new JsonGraphCanvas(node -> { }, node -> fail("Unexpected edit"),
+                    (from, to) -> fail("Unexpected field move"));
+            JViewport viewport = new JViewport();
+            viewport.setView(canvas);
+            viewport.setSize(900, 600);
+            canvas.setSize(900, 600);
+            String json = "{\"group\":{\"name\":\"a long value\"},\"other\":true}";
+            canvas.display(new GraphNode(GraphNode.parse(json)), null);
+
+            // Root starts at x=24, child at x=314. Both start with a 104 px key column.
+            drag(canvas, 242, 123, 302, 123);
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 128, 70));
+            assertEquals(Cursor.SE_RESIZE_CURSOR, cursorAt(canvas, 302, 123));
+            Dimension extent = canvas.getPreferredSize();
+            drag(canvas, 130, 70, 170, 90); // grab just off the line
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 168, 95));
+            assertEquals(Cursor.DEFAULT_CURSOR, cursorAt(canvas, 128, 70));
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 418, 70));
+            assertEquals(Cursor.SE_RESIZE_CURSOR, cursorAt(canvas, 302, 123));
+            assertEquals(extent, canvas.getPreferredSize());
+            mouse(canvas, MouseEvent.MOUSE_CLICKED, 168, 70, 2);
+
+            canvas.display(new GraphNode(GraphNode.parse(json)), null);
+            canvas.zoomTo(1.5);
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 252, 105));
+            drag(canvas, 252, 105, 282, 105);
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 282, 105));
+            drag(canvas, 453, 184, 600, 184);
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 282, 105));
+            // Shrinking stops when the value reaches its minimum width.
+            drag(canvas, 600, 184, 80, 184);
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 282, 105));
+            assertEquals(Cursor.SE_RESIZE_CURSOR, cursorAt(canvas, 342, 184));
+            canvas.resetLayout();
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 188, 105));
+            assertEquals(Cursor.E_RESIZE_CURSOR, cursorAt(canvas, 196, 105));
+            assertEquals(Cursor.DEFAULT_CURSOR, cursorAt(canvas, 187, 105));
+            assertEquals(Cursor.DEFAULT_CURSOR, cursorAt(canvas, 197, 105));
+        });
     }
 
     @Test public void layoutGesturesSurviveRefreshAndNeverReparent() throws Exception {

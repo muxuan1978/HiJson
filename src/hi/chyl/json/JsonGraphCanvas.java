@@ -29,6 +29,7 @@ import java.util.function.Consumer;
 import javax.swing.JPanel;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
@@ -37,6 +38,7 @@ import javax.swing.UIManager;
 final class JsonGraphCanvas extends JPanel {
     private static final int WIDTH = 222, HEADER = 34, ROW = 27, GAP_X = 68, GAP_Y = 24, PAD = 24;
     private static final int FOOTER = 16, MIN_WIDTH = 150;
+    private static final int DEFAULT_KEY_WIDTH = 104, MIN_COLUMN_WIDTH = 44;
     private static final Color PAPER = WorkspaceStyle.PAPER, INK = WorkspaceStyle.INK,
             BORDER = WorkspaceStyle.LINE, ACCENT = WorkspaceStyle.ACCENT, TEAL = WorkspaceStyle.TEAL,
             SELECTED = WorkspaceStyle.SELECTION, OBJECT_HEADER = new Color(0xF0EFFA),
@@ -51,6 +53,7 @@ final class JsonGraphCanvas extends JPanel {
         final Rectangle bounds = new Rectangle();
         boolean collapsed;
         int firstRow;
+        int keyWidth;
 
         Card(GraphNode node, Card parent) {
             this.node = node;
@@ -67,6 +70,10 @@ final class JsonGraphCanvas extends JPanel {
         }
 
         int minHeight() { return HEADER + FOOTER + (rowCount() == 0 ? 0 : ROW); }
+
+        int minWidth() { return rows.isEmpty() ? MIN_WIDTH : Math.max(MIN_WIDTH, keyWidth + MIN_COLUMN_WIDTH); }
+
+        int dividerX() { return bounds.x + keyWidth; }
 
         int bottom() { return bounds.y + bounds.height; }
 
@@ -92,6 +99,7 @@ final class JsonGraphCanvas extends JPanel {
     private static final class Layout {
         Point location;
         Dimension size;
+        int keyWidth = DEFAULT_KEY_WIDTH;
         long layer;
     }
 
@@ -102,6 +110,8 @@ final class JsonGraphCanvas extends JPanel {
     private GraphNode root;
     private long topLayer;
     private Card movingCard;
+    private Card dividingCard;
+    private int initialKeyWidth;
     private Rectangle initialBounds;
     private boolean resizing;
     private final Consumer<GraphNode> select;
@@ -109,6 +119,8 @@ final class JsonGraphCanvas extends JPanel {
     private final BiConsumer<GraphNode, GraphNode> move;
     private Dimension diagram = new Dimension();
     private double zoom = 1;
+    private final Dimension zoomExtent = new Dimension();
+    private double remainderX, remainderY;
     private GraphNode selected, dragged, target;
     private Point pressed, dragPoint, panStart, viewStart;
     private String message;
@@ -138,6 +150,12 @@ final class JsonGraphCanvas extends JPanel {
                 pressed = e.getPoint();
                 Point p = diagramPoint(pressed);
                 Card card = cardAt(p);
+                if (card != null && inDivider(card, e)) {
+                    dividingCard = card;
+                    initialKeyWidth = card.keyWidth;
+                    setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
+                    return;
+                }
                 selected = card == null ? null : card.nodeAt(p);
                 if (card != null && !card.inGrip(p) && !card.inPager(p)) select.accept(selected);
                 if (card == null) {
@@ -168,13 +186,19 @@ final class JsonGraphCanvas extends JPanel {
                 if (panStart != null) {
                     Point p = SwingUtilities.convertPoint(JsonGraphCanvas.this, e.getPoint(), viewport());
                     setViewPosition(viewStart.x + panStart.x - p.x, viewStart.y + panStart.y - p.y);
+                } else if (dividingCard != null) {
+                    int width = initialKeyWidth + (int) Math.round((e.getX() - pressed.x) / zoom);
+                    dividingCard.keyWidth = Math.max(MIN_COLUMN_WIDTH,
+                            Math.min(width, dividingCard.bounds.width - MIN_COLUMN_WIDTH));
+                    layouts.computeIfAbsent(dividingCard.path, key -> new Layout()).keyWidth = dividingCard.keyWidth;
+                    repaint();
                 } else if (movingCard != null) {
                     if (pressed.distance(e.getPoint()) < 3) return;
                     int dx = (int) Math.round((e.getX() - pressed.x) / zoom);
                     int dy = (int) Math.round((e.getY() - pressed.y) / zoom);
                     Layout saved = layouts.get(movingCard.path);
                     if (resizing) {
-                        movingCard.bounds.setSize(Math.max(MIN_WIDTH, initialBounds.width + dx),
+                        movingCard.bounds.setSize(Math.max(movingCard.minWidth(), initialBounds.width + dx),
                                 Math.max(movingCard.minHeight(), initialBounds.height + dy));
                         movingCard.firstRow = Math.min(movingCard.firstRow, movingCard.rowCount() - movingCard.visibleRows());
                         saved.size = movingCard.bounds.getSize();
@@ -202,6 +226,7 @@ final class JsonGraphCanvas extends JPanel {
                 if (card != null) {
                     if (card.inDisclosure(p)) cursor = Cursor.HAND_CURSOR;
                     else if (card.inGrip(p)) cursor = Cursor.SE_RESIZE_CURSOR;
+                    else if (inDivider(card, e)) cursor = Cursor.E_RESIZE_CURSOR;
                     else if (p.y < card.bounds.y + HEADER) cursor = Cursor.MOVE_CURSOR;
                     else if (card.inPager(p)) cursor = Cursor.HAND_CURSOR;
                 }
@@ -228,7 +253,7 @@ final class JsonGraphCanvas extends JPanel {
                 if (!SwingUtilities.isLeftMouseButton(e) || isControlClick(e)) return;
                 Point p = diagramPoint(e.getPoint());
                 Card card = cardAt(p);
-                if (card == null || card.inGrip(p) || card.inPager(p)) return;
+                if (card == null || card.inGrip(p) || card.inPager(p) || inDivider(card, e)) return;
                 if (card.inDisclosure(p)) {
                     if (e.getClickCount() == 1) toggleFold(card);
                 } else if (e.getClickCount() == 2) edit.accept(card.nodeAt(p));
@@ -333,6 +358,7 @@ final class JsonGraphCanvas extends JPanel {
     }
 
     private void layoutVisibleCards() {
+        clearZoomAnchor();
         cards.clear();
         if (root != null) {
             place(cardByNode.get(root), PAD, PAD);
@@ -373,6 +399,7 @@ final class JsonGraphCanvas extends JPanel {
     private void clearGesture() {
         dragged = target = null;
         movingCard = null;
+        dividingCard = null;
         pressed = dragPoint = panStart = viewStart = null;
         setCursor(Cursor.getDefaultCursor());
     }
@@ -381,9 +408,11 @@ final class JsonGraphCanvas extends JPanel {
         cards.add(card);
         Layout saved = layouts.get(card.path);
         Dimension size = saved == null ? null : saved.size;
+        card.keyWidth = saved == null ? DEFAULT_KEY_WIDTH : saved.keyWidth;
         int height = size == null ? HEADER + ROW * card.rowCount() + FOOTER : Math.max(card.minHeight(), size.height);
         card.collapsed = collapsedPaths.contains(card.path);
-        card.bounds.setBounds(x, y, size == null ? WIDTH : size.width, card.collapsed ? HEADER : height);
+        int width = size == null ? WIDTH : Math.max(card.minWidth(), size.width);
+        card.bounds.setBounds(x, y, width, card.collapsed ? HEADER : height);
         if (saved != null && saved.location != null) card.bounds.setLocation(saved.location);
         if (card.collapsed) return y + HEADER;
 
@@ -443,16 +472,45 @@ final class JsonGraphCanvas extends JPanel {
     double zoom() { return zoom; }
 
     void zoomTo(double requested) {
+        zoomAt(requested, null);
+    }
+
+    private void clearZoomAnchor() {
+        zoomExtent.setSize(0, 0);
+        remainderX = remainderY = 0;
+    }
+
+    // Wheel anchors are in canvas pixels. Toolbar actions use the viewport center.
+    void zoomAt(double requested, Point anchor) {
         double next = Math.max(0.25, Math.min(2, requested));
+        if (next == zoom) return;
         JViewport vp = viewport();
-        Point p = vp.getViewPosition();
-        Dimension size = vp.getExtentSize();
-        double ratio = next / zoom;
+        Rectangle view = vp.getViewRect();
+        double previous = zoom;
+        double ratio = next / previous;
+        double x = anchor == null ? view.getCenterX() : anchor.x;
+        double y = anchor == null ? view.getCenterY() : anchor.y;
+
+        // Carry subpixel movement across high-resolution wheel events.
+        double left = Math.max(0, view.x + x * (ratio - 1) + remainderX * ratio);
+        double top = Math.max(0, view.y + y * (ratio - 1) + remainderY * ratio);
+        int vx = (int) Math.round(left);
+        int vy = (int) Math.round(top);
+        if (anchor != null && root != null) {
+            // Reserve room to scroll even on a small diagram. Use the full pane size
+            // so scrollbars appearing on one tick cannot remove that room on the next.
+            Dimension area = vp.getParent() instanceof JScrollPane ? vp.getParent().getSize() : vp.getExtentSize();
+            zoomExtent.setSize(vx > 0 ? vx + area.width : 0, vy > 0 ? vy + area.height : 0);
+            remainderX = left - vx;
+            remainderY = top - vy;
+        } else {
+            clearZoomAnchor();
+        }
         zoom = next;
         revalidate();
         vp.setViewSize(getPreferredSize());
-        setViewPosition((int) ((p.x + size.width / 2.0) * ratio - size.width / 2.0),
-                (int) ((p.y + size.height / 2.0) * ratio - size.height / 2.0));
+        setViewPosition(vx, vy);
+        firePropertyChange("zoom", previous, next);
         repaint();
     }
 
@@ -465,11 +523,18 @@ final class JsonGraphCanvas extends JPanel {
     }
 
     @Override public Dimension getPreferredSize() {
-        return new Dimension((int) Math.ceil(diagram.width * zoom), (int) Math.ceil(diagram.height * zoom));
+        return new Dimension(Math.max(zoomExtent.width, (int) Math.ceil(diagram.width * zoom)),
+                Math.max(zoomExtent.height, (int) Math.ceil(diagram.height * zoom)));
     }
 
     private Point diagramPoint(Point p) {
         return new Point((int) Math.floor(p.x / zoom), (int) Math.floor(p.y / zoom));
+    }
+
+    private boolean inDivider(Card card, MouseEvent event) {
+        double rowY = event.getY() / zoom - card.bounds.y - HEADER;
+        return !card.rows.isEmpty() && rowY >= 0 && rowY < card.visibleRows() * ROW
+                && Math.abs(event.getX() - card.dividerX() * zoom) <= 4;
     }
 
     private Card cardAt(Point p) {
@@ -567,7 +632,6 @@ final class JsonGraphCanvas extends JPanel {
         if (!node.isContainer()) drawText(g, node.summary(), x + 12, y + HEADER + 18, width - 24, TEAL);
         int first = Math.max(0, (clip.y - y - HEADER) / ROW);
         int end = Math.min(card.visibleRows(), (clip.y + clip.height - y - HEADER) / ROW + 1);
-        int divider = width * 47 / 100;
         for (int i = first; i < end && !card.rows.isEmpty(); i++) {
             GraphNode row = card.rows.get(card.firstRow + i);
             int rowY = y + HEADER + i * ROW;
@@ -577,8 +641,10 @@ final class JsonGraphCanvas extends JPanel {
             }
             g.setColor(BORDER);
             g.drawLine(x, rowY, x + width, rowY);
-            drawText(g, row.label(), x + 12, rowY + 18, divider - 20, INK);
-            drawText(g, row.summary(), x + divider + 8, rowY + 18, width - divider - 24, row.isContainer() ? ACCENT : TEAL);
+            g.drawLine(card.dividerX(), rowY, card.dividerX(), rowY + ROW - 1);
+            drawText(g, row.label(), x + 12, rowY + 18, card.keyWidth - 20, INK);
+            drawText(g, row.summary(), card.dividerX() + 8, rowY + 18, width - card.keyWidth - 24,
+                    row.isContainer() ? ACCENT : TEAL);
             if (row.isContainer()) {
                 g.setColor(ACCENT);
                 g.fillOval(x + width - 4, rowY + ROW / 2 - 3, 6, 6);
